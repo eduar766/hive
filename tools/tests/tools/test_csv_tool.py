@@ -24,6 +24,7 @@ def csv_tools(mcp: FastMCP, tmp_path: Path):
             "csv_read": mcp._tool_manager._tools["csv_read"].fn,
             "csv_write": mcp._tool_manager._tools["csv_write"].fn,
             "csv_append": mcp._tool_manager._tools["csv_append"].fn,
+            "csv_update": mcp._tool_manager._tools["csv_update"].fn,
             "csv_info": mcp._tool_manager._tools["csv_info"].fn,
             "csv_sql": mcp._tool_manager._tools["csv_sql"].fn,
         }
@@ -523,6 +524,147 @@ class TestCsvAppend:
 
         assert "error" in result
         assert ".csv" in result["error"].lower()
+
+
+class TestCsvUpdate:
+    """Tests for csv_update function."""
+
+    def test_update_cell(self, csv_tools, basic_csv, tmp_path):
+        """Update a single cell and preserve the rest of the file."""
+        with patch(
+            "aden_tools.tools.file_system_toolkits.security._ALLOWED_ROOTS",
+            (str(tmp_path),),
+        ):
+            result = csv_tools["csv_update"](
+                path=str(basic_csv),
+                row_index=1,
+                column="city",
+                value="San Francisco",
+            )
+
+        assert result["success"] is True
+        assert result["row_index"] == 1
+        assert result["column"] == "city"
+        assert result["value"] == "San Francisco"
+        assert result["total_rows"] == 3
+
+        # Only the target cell changed; structure and other rows are intact.
+        content = basic_csv.read_text(encoding="utf-8")
+        assert "name,age,city" in content
+        assert "Bob,25,San Francisco" in content
+        assert "Alice,30,NYC" in content
+        assert "Charlie,35,Chicago" in content
+
+    def test_update_column_not_found(self, csv_tools, basic_csv, tmp_path):
+        """Return error when the column does not exist."""
+        with patch(
+            "aden_tools.tools.file_system_toolkits.security._ALLOWED_ROOTS",
+            (str(tmp_path),),
+        ):
+            result = csv_tools["csv_update"](
+                path=str(basic_csv),
+                row_index=0,
+                column="salary",
+                value="100",
+            )
+
+        assert "error" in result
+        assert "not found" in result["error"].lower()
+
+    def test_update_row_index_out_of_range(self, csv_tools, basic_csv, tmp_path):
+        """Return error when row_index is beyond the available data rows."""
+        with patch(
+            "aden_tools.tools.file_system_toolkits.security._ALLOWED_ROOTS",
+            (str(tmp_path),),
+        ):
+            result = csv_tools["csv_update"](
+                path=str(basic_csv),
+                row_index=99,
+                column="city",
+                value="Nowhere",
+            )
+
+        assert "error" in result
+        assert "out of range" in result["error"].lower()
+
+    def test_update_negative_row_index(self, csv_tools, basic_csv, tmp_path):
+        """Return error for a negative row_index."""
+        with patch(
+            "aden_tools.tools.file_system_toolkits.security._ALLOWED_ROOTS",
+            (str(tmp_path),),
+        ):
+            result = csv_tools["csv_update"](
+                path=str(basic_csv),
+                row_index=-1,
+                column="city",
+                value="Nowhere",
+            )
+
+        assert "error" in result
+        assert "non-negative" in result["error"].lower()
+
+    def test_update_file_not_found(self, csv_tools, tmp_path):
+        """Return error when the file does not exist."""
+        with patch(
+            "aden_tools.tools.file_system_toolkits.security._ALLOWED_ROOTS",
+            (str(tmp_path),),
+        ):
+            result = csv_tools["csv_update"](
+                path=str(tmp_path / "nonexistent.csv"),
+                row_index=0,
+                column="name",
+                value="Alice",
+            )
+
+        assert "error" in result
+        assert "not found" in result["error"].lower()
+
+    def test_update_non_csv_extension_error(self, csv_tools, tmp_path):
+        """Return error for a non-CSV file extension."""
+        txt_file = tmp_path / "data.txt"
+        txt_file.write_text("name,age\nAlice,30\n", encoding="utf-8")
+
+        with patch(
+            "aden_tools.tools.file_system_toolkits.security._ALLOWED_ROOTS",
+            (str(tmp_path),),
+        ):
+            result = csv_tools["csv_update"](
+                path=str(txt_file),
+                row_index=0,
+                column="age",
+                value="31",
+            )
+
+        assert "error" in result
+        assert ".csv" in result["error"].lower()
+
+    def test_update_preserves_unicode_and_quoted_fields(self, csv_tools, tmp_path):
+        """Updating one cell keeps Unicode and quoted fields intact."""
+        csv_file = tmp_path / "people.csv"
+        csv_file.write_text(
+            'name,note,city\n"Smith, John","Hello, world",東京\n',
+            encoding="utf-8",
+        )
+
+        with patch(
+            "aden_tools.tools.file_system_toolkits.security._ALLOWED_ROOTS",
+            (str(tmp_path),),
+        ):
+            result = csv_tools["csv_update"](
+                path=str(csv_file),
+                row_index=0,
+                column="city",
+                value="大阪",
+            )
+
+        assert result["success"] is True
+
+        # Re-read through csv_read to confirm the file is still well-formed.
+        read_back = csv_tools["csv_read"](path=str(csv_file))
+        assert read_back["success"] is True
+        assert read_back["rows"][0]["name"] == "Smith, John"
+        assert read_back["rows"][0]["note"] == "Hello, world"
+        assert read_back["rows"][0]["city"] == "大阪"
 
 
 class TestCsvInfo:

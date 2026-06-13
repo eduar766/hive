@@ -7,6 +7,7 @@ Read, write, and query CSV files with SQL support via DuckDB.
 - **csv_read** - Read CSV file contents with pagination
 - **csv_write** - Create new CSV files
 - **csv_append** - Append rows to existing CSV files
+- **csv_update** - Update a single cell in an existing CSV file
 - **csv_info** - Get CSV metadata without loading all data
 - **csv_sql** - Query CSV files using SQL (powered by DuckDB)
 
@@ -61,6 +62,17 @@ csv_append(
         {"timestamp": "2024-01-15", "event": "login", "user": "alice"}
     ]
 )
+```
+
+### Update a Single Cell
+```python
+csv_update(
+    path="data/users.csv",
+    row_index=2,          # 0-based; the third data row (header excluded)
+    column="status",
+    value="active"
+)
+# Updates only that cell and rewrites the file, preserving columns and order
 ```
 
 ### Get File Info
@@ -118,6 +130,15 @@ csv_sql(
 | agent_id | str | Yes | Agent identifier |
 | session_id | str | Yes | Session identifier |
 | rows | list[dict] | Yes | Rows to append |
+
+### csv_update
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| path | str | Yes | Path to existing CSV file |
+| row_index | int | Yes | 0-based index of the data row to update (header excluded) |
+| column | str | Yes | Name of the column to update (must already exist) |
+| value | str | Yes | New value to store in the target cell |
 
 ### csv_info
 

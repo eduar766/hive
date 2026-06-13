@@ -191,6 +191,79 @@ def register_tools(mcp: FastMCP) -> None:
             return {"error": f"Failed to append to CSV: {str(e)}"}
 
     @mcp.tool()
+    def csv_update(
+        path: str,
+        row_index: int,
+        column: str,
+        value: str,
+    ) -> dict:
+        """
+        Update a single cell in an existing CSV file.
+
+        Loads the file, updates only the target cell, and rewrites the file
+        preserving its existing columns and order. This avoids recreating the
+        whole file when only one value needs to change.
+
+        Args:
+            path: Absolute path to the CSV file
+            row_index: 0-based index of the data row to update (header excluded)
+            column: Name of the column to update (must already exist)
+            value: New value to store in the target cell
+
+        Returns:
+            dict with success status and metadata
+        """
+        try:
+            secure_path = resolve_safe_path(path)
+
+            if not os.path.exists(secure_path):
+                return {"error": f"File not found: {path}. Use csv_write to create a new file."}
+
+            if not path.lower().endswith(".csv"):
+                return {"error": "File must have .csv extension"}
+
+            if row_index < 0:
+                return {"error": "row_index must be non-negative"}
+
+            with open(secure_path, encoding="utf-8", newline="") as f:
+                reader = csv.DictReader(f)
+                if reader.fieldnames is None:
+                    return {"error": "CSV file is empty or has no headers"}
+                columns = list(reader.fieldnames)
+                rows = list(reader)
+
+            if column not in columns:
+                return {"error": f"Column '{column}' not found. Available columns: {columns}"}
+
+            if row_index >= len(rows):
+                return {"error": f"row_index {row_index} out of range: file has {len(rows)} data row(s)"}
+
+            rows[row_index][column] = value
+
+            with open(secure_path, "w", encoding="utf-8", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=columns)
+                writer.writeheader()
+                writer.writerows(rows)
+
+            return {
+                "success": True,
+                "path": path,
+                "row_index": row_index,
+                "column": column,
+                "value": value,
+                "total_rows": len(rows),
+            }
+
+        except csv.Error as e:
+            return {"error": f"CSV parsing error: {str(e)}"}
+        except ValueError as e:
+            return {"error": str(e)}
+        except UnicodeDecodeError:
+            return {"error": "File encoding error: unable to decode as UTF-8"}
+        except Exception as e:
+            return {"error": f"Failed to update CSV: {str(e)}"}
+
+    @mcp.tool()
     def csv_info(
         path: str,
     ) -> dict:
